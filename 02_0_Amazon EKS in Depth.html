@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon EKS in Depth — A Practical Guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F5F7FB; --surface:#FFFFFF; --ink:#132033; --muted:#5A6B82; --line:#E3E9F2;
+    --k8s:#326CE5;         /* Kubernetes blue - primary */
+    --aws:#FF9900;         /* AWS amber - secondary */
+    --green:#12B886;       /* "yours / data plane" */
+    --code-bg:#0E1626; --code-ink:#D7E2F5; --code-muted:#7E8DA8;
+    --display:'Sora',system-ui,sans-serif; --body:'Inter',system-ui,sans-serif; --mono:'JetBrains Mono',ui-monospace,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--ink);font-family:var(--body);line-height:1.68;-webkit-font-smoothing:antialiased}
+  a{color:var(--k8s);text-decoration:none} a:hover{text-decoration:underline}
+
+  /* hero */
+  .hero{background:linear-gradient(135deg,#1B2A47,#0F1B30);color:#fff;padding:56px 0 48px;
+    border-bottom:4px solid var(--k8s)}
+  .hero .wrap{max-width:1100px;margin:0 auto;padding:0 24px}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .badges span{font-family:var(--mono);font-size:11px;font-weight:500;padding:5px 11px;border-radius:999px;
+    background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18)}
+  .badges .k{color:#8FB4FF} .badges .a{color:#FFC061}
+  .hero h1{font-family:var(--display);font-size:clamp(28px,4.6vw,46px);font-weight:700;letter-spacing:-.02em;line-height:1.08}
+  .hero .sub{margin-top:14px;max-width:760px;color:#AFC0DC;font-size:16.5px}
+  .hero .sub code{font-family:var(--mono);font-size:.86em;background:rgba(255,255,255,.12);padding:1px 6px;border-radius:5px;color:#DCE7FA}
+
+  /* layout: sidebar TOC + content */
+  .shell{max-width:1100px;margin:0 auto;padding:0 24px;display:grid;grid-template-columns:250px 1fr;gap:38px;align-items:start}
+  .toc{position:sticky;top:18px;align-self:start;background:var(--surface);border:1px solid var(--line);
+    border-radius:14px;padding:16px 8px 16px 16px;margin-top:26px;max-height:calc(100vh - 40px);overflow:auto}
+  .toc .tt{font-family:var(--display);font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--muted);padding:0 0 8px 4px}
+  .toc ul{list-style:none;margin:0;padding:0}
+  .toc>ul>li{margin:1px 0}
+  .toc a{display:block;font-size:13px;color:var(--muted);padding:5px 8px;border-radius:7px;line-height:1.35}
+  .toc a:hover{background:#EEF3FB;color:var(--k8s);text-decoration:none}
+  .toc ul ul{display:none} /* keep the rail compact: only top-level sections */
+
+  .content{background:var(--surface);border:1px solid var(--line);border-radius:16px;
+    padding:34px 40px 46px;margin:26px 0 60px;min-width:0;box-shadow:0 20px 50px -40px rgba(19,32,51,.5)}
+
+  /* headings */
+  .content h2{font-family:var(--display);font-size:clamp(21px,2.8vw,27px);font-weight:700;letter-spacing:-.015em;
+    margin:38px 0 12px;padding-bottom:8px;border-bottom:2px solid var(--line);scroll-margin-top:16px}
+  .content h2:first-child{margin-top:4px}
+  .content h3{font-family:var(--display);font-size:18px;font-weight:600;margin:26px 0 8px;color:#1c2c45}
+  .content h4{font-family:var(--display);font-size:15px;font-weight:600;margin:18px 0 6px;color:#26374f}
+  .content p{margin:11px 0;font-size:15.5px}
+  .content ul,.content ol{margin:11px 0 11px 6px;padding-left:22px}
+  .content li{margin:6px 0;font-size:15.5px}
+  .content li::marker{color:var(--k8s)}
+  .content strong{color:#0d1b2f}
+  .content hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+
+  /* inline code */
+  .content :not(pre)>code{font-family:var(--mono);font-size:.85em;background:#EEF2F8;color:#1c3a63;
+    padding:1.5px 6px;border-radius:5px;border:1px solid #E0E7F1}
+
+  /* code blocks */
+  .codeblock{position:relative;margin:16px 0;border-radius:12px;overflow:hidden;border:1px solid #0b1220}
+  .codeblock::before{content:attr(data-lang);position:absolute;top:0;right:0;font-family:var(--mono);font-size:10.5px;
+    letter-spacing:.08em;text-transform:uppercase;color:#0E1626;background:var(--k8s);padding:3px 10px;border-radius:0 0 0 8px;font-weight:600}
+  .codeblock[data-lang="bash"]::before{background:var(--green)}
+  .codeblock[data-lang="yaml"]::before{background:var(--aws)}
+  .codeblock[data-lang="text"]::before{content:"diagram";background:#8896AE}
+  .codeblock pre{background:var(--code-bg);margin:0;padding:16px 18px;overflow-x:auto}
+  .codeblock code{font-family:var(--mono);font-size:12.9px;line-height:1.6;color:var(--code-ink);white-space:pre}
+
+  /* blockquote callouts (the 💡 tips / rules) */
+  .content blockquote{background:linear-gradient(90deg,rgba(50,108,229,.08),rgba(50,108,229,.02));
+    border-left:4px solid var(--k8s);border-radius:0 10px 10px 0;padding:12px 18px;margin:18px 0}
+  .content blockquote p{margin:4px 0;font-size:15px;color:#243449}
+  .content blockquote strong{color:var(--k8s)}
+
+  /* tables */
+  .content table{width:100%;border-collapse:collapse;margin:18px 0;font-size:14px;
+    border:1px solid var(--line);border-radius:10px;overflow:hidden;display:block;overflow-x:auto}
+  .content th,.content td{text-align:left;padding:10px 13px;border-bottom:1px solid var(--line);vertical-align:top}
+  .content thead th{font-family:var(--display);font-size:12px;letter-spacing:.03em;text-transform:uppercase;
+    color:#fff;background:var(--k8s)}
+  .content tbody tr:nth-child(even){background:#F7F9FC}
+  .content td:first-child{font-weight:600;color:#12233b}
+
+  footer{max-width:1100px;margin:0 auto;padding:0 24px 60px;color:var(--muted);font-size:13px;text-align:center}
+
+  @media(max-width:880px){
+    .shell{grid-template-columns:1fr}
+    .toc{position:static;max-height:none;margin-top:20px}
+    .toc ul ul{display:none}
+    .content{padding:24px 20px 36px}
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="badges"><span class="k">☸ Kubernetes</span><span class="a">☁ AWS</span><span>Elastic Kubernetes Service</span><span>Practical Guide</span></div>
+    <h1>Amazon EKS in Depth</h1>
+    <p class="sub">A full, hands-on guide to <b>Amazon EKS (Elastic Kubernetes Service)</b> for someone who now has to deploy and run apps on it. Assumes you know what containers and Kubernetes are at an overview level (see the CI/CD overview) and goes a level deeper: the control-plane/data-plane split, node options (managed / Fargate), the AWS-specific networking (VPC CNI, ALB/NLB), IAM auth and IRSA, ECR, the real YAML you deploy, storage, autoscaling, observability, cluster setup with <code>eksctl</code>, and how your existing Jenkins pipeline plugs into EKS. All YAML manifests are validated.</p>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="toc">
+    <div class="tt">On this page</div>
+    <div class="toc">
+<ul>
+<li><a href="#1-what-eks-is-and-whats-yours-vs-awss">1. What EKS Is — and What's Yours vs AWS's</a></li>
+<li><a href="#2-cluster-architecture-control-plane-data-plane">2. Cluster Architecture: Control Plane + Data Plane</a><ul>
+<li><a href="#the-control-plane-aws-managed">The control plane (AWS-managed)</a></li>
+<li><a href="#the-data-plane-yours">The data plane (yours)</a></li>
+<li><a href="#core-add-ons">Core add-ons</a></li>
+</ul>
+</li>
+<li><a href="#3-node-options-managed-node-groups-vs-fargate-vs-self-managed">3. Node Options: Managed Node Groups vs Fargate vs Self-Managed</a></li>
+<li><a href="#4-connecting-to-the-cluster-kubectl-eksctl-kubeconfig">4. Connecting to the Cluster (kubectl, eksctl, kubeconfig)</a></li>
+<li><a href="#5-networking-deep-dive-vpc-vpc-cni-load-balancers-ingress">5. Networking Deep Dive (VPC, VPC CNI, load balancers, Ingress)</a><ul>
+<li><a href="#pods-get-real-vpc-ips-the-vpc-cni">Pods get real VPC IPs (the VPC CNI)</a></li>
+<li><a href="#subnets-placement">Subnets &amp; placement</a></li>
+<li><a href="#getting-traffic-in-services-and-the-aws-load-balancer-controller">Getting traffic in: Services and the AWS Load Balancer Controller</a></li>
+</ul>
+</li>
+<li><a href="#6-iam-authentication-cluster-access-irsa-pod-identity">6. IAM &amp; Authentication (cluster access, IRSA, Pod Identity)</a><ul>
+<li><a href="#question-1-who-can-talk-to-the-cluster-cluster-authentication">Question 1 — "Who can talk to the cluster?" (cluster authentication)</a></li>
+<li><a href="#question-2-what-aws-permissions-does-my-pod-have-irsa-pod-identity">Question 2 — "What AWS permissions does my pod have?" (IRSA / Pod Identity)</a></li>
+</ul>
+</li>
+<li><a href="#7-ecr-where-your-images-live">7. ECR: Where Your Images Live</a></li>
+<li><a href="#8-deploying-your-app-the-real-yaml">8. Deploying Your App (the real YAML)</a><ul>
+<li><a href="#deployment-your-app-how-many-copies">Deployment — your app + how many copies</a></li>
+<li><a href="#service-a-stable-internal-address">Service — a stable internal address</a></li>
+<li><a href="#ingress-expose-it-to-the-internet-via-an-alb">Ingress — expose it to the internet via an ALB</a></li>
+</ul>
+</li>
+<li><a href="#9-storage-ebs-efs-csi-drivers">9. Storage (EBS &amp; EFS CSI drivers)</a></li>
+<li><a href="#10-autoscaling-hpa-for-pods-karpentercluster-autoscaler-for-nodes">10. Autoscaling (HPA for pods, Karpenter/Cluster Autoscaler for nodes)</a><ul>
+<li><a href="#pod-level-horizontal-pod-autoscaler-hpa">Pod-level: Horizontal Pod Autoscaler (HPA)</a></li>
+<li><a href="#node-level-karpenter-or-cluster-autoscaler">Node-level: Karpenter or Cluster Autoscaler</a></li>
+</ul>
+</li>
+<li><a href="#11-observability-cloudwatch-logs-metrics">11. Observability (CloudWatch, logs, metrics)</a></li>
+<li><a href="#12-security-best-practices">12. Security Best Practices</a></li>
+<li><a href="#13-creating-a-cluster-with-eksctl-walkthrough">13. Creating a Cluster with eksctl (walkthrough)</a></li>
+<li><a href="#14-how-jenkins-plugs-into-eks-the-cicd-flow">14. How Jenkins Plugs Into EKS (the CI/CD flow)</a></li>
+<li><a href="#15-cost-model">15. Cost Model</a></li>
+<li><a href="#16-common-gotchas">16. Common Gotchas</a></li>
+<li><a href="#17-command-concept-cheat-sheet">17. Command &amp; Concept Cheat Sheet</a></li>
+<li><a href="#18-glossary">18. Glossary</a></li>
+</ul>
+</div>
+
+  </nav>
+  <main class="content">
+    <h2 id="1-what-eks-is-and-whats-yours-vs-awss">1. What EKS Is — and What's Yours vs AWS's</h2>
+<p><strong>EKS is Kubernetes, with AWS running the hard part for you.</strong> It's <em>real, upstream-conformant</em> Kubernetes — the same API and objects (<code>kubectl</code>, Deployments, Services) you'd use anywhere — but AWS operates the <strong>control plane</strong> (the cluster's brain) so you don't have to.</p>
+<p>The single most important thing to internalize on day one is the <strong>shared-responsibility split</strong>:</p>
+<div class="codeblock" data-lang="text"><pre><code>┌──────────────────────────── AWS MANAGES (the control plane) ────────────────────────────┐
+│  API server · etcd (cluster state DB) · scheduler · controller-manager                    │
+│  → highly available across 3 Availability Zones, patched, backed up, auto-scaled by AWS   │
+│  → you never SSH into it; you just talk to the API endpoint                               │
+└───────────────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────── YOU MANAGE (the data plane) ─────────────────────────────────┐
+│  Worker nodes (or Fargate) · your Deployments/Pods/Services · networking config           │
+│  IAM roles · add-ons · scaling policies · your app images · observability                 │
+└───────────────────────────────────────────────────────────────────────────────────────────┘
+</code></pre></div>
+<p>So EKS removes the scariest operational burden (running etcd and the API server reliably) but leaves you owning <strong>what runs on the cluster and how it's wired to AWS</strong>. Most of this guide is about that second box — because that's your new job.</p>
+<hr />
+<h2 id="2-cluster-architecture-control-plane-data-plane">2. Cluster Architecture: Control Plane + Data Plane</h2>
+<h3 id="the-control-plane-aws-managed">The control plane (AWS-managed)</h3>
+<p>When you create an EKS cluster, AWS stands up a managed control plane in its own account and gives you an <strong>API server endpoint</strong> (an HTTPS URL). Internally it runs:
+- <strong>API server</strong> — the front door; every <code>kubectl</code> command and controller talks to it.
+- <strong>etcd</strong> — the key-value store holding the entire cluster state (your desired state lives here).
+- <strong>scheduler</strong> — decides which node each new pod runs on.
+- <strong>controller-manager</strong> — runs the control loops that make reality match desired state.</p>
+<p>AWS spreads these across <strong>3 Availability Zones</strong> for high availability, patches and upgrades them, and scales them with load. You pay a flat hourly fee per cluster for this (see §15).</p>
+<h3 id="the-data-plane-yours">The data plane (yours)</h3>
+<p>This is where your containers actually run — <strong>worker nodes</strong> inside <strong>your VPC</strong>. Each node runs three things that connect it to the control plane:
+- <strong>kubelet</strong> — the agent that talks to the API server and runs the pods assigned to this node.
+- <strong>kube-proxy</strong> — handles the networking rules for Services on the node.
+- <strong>container runtime</strong> (containerd) — actually runs the containers.</p>
+<p>Plus the <strong>VPC CNI</strong> plugin, which gives pods real VPC IP addresses (§5). The control plane commands; the data plane obeys and runs the workloads.</p>
+<h3 id="core-add-ons">Core add-ons</h3>
+<p>Every EKS cluster needs a few components, installed as <strong>EKS managed add-ons</strong> (AWS keeps them patched): <strong>VPC CNI</strong> (pod networking), <strong>CoreDNS</strong> (in-cluster DNS), <strong>kube-proxy</strong> (Service routing), and commonly the <strong>EBS CSI driver</strong> (persistent storage). You enable/upgrade these through EKS rather than installing them by hand.</p>
+<hr />
+<h2 id="3-node-options-managed-node-groups-vs-fargate-vs-self-managed">3. Node Options: Managed Node Groups vs Fargate vs Self-Managed</h2>
+<p>How your pods get machines to run on — pick per workload; you can mix them in one cluster:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Option</th>
+<th style="text-align: left;">Who manages the machines</th>
+<th style="text-align: left;">Best for</th>
+<th style="text-align: left;">Trade-off</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Managed Node Groups</strong></td>
+<td style="text-align: left;">AWS provisions/updates EC2 instances; you choose type &amp; counts</td>
+<td style="text-align: left;">most workloads — the default choice</td>
+<td style="text-align: left;">you still pick instance types &amp; pay for whole instances (even if partly idle)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Fargate</strong></td>
+<td style="text-align: left;">AWS runs each pod in its own micro-VM; <strong>no nodes to manage</strong></td>
+<td style="text-align: left;">spiky/irregular or isolated workloads; "serverless"</td>
+<td style="text-align: left;">per-pod pricing can cost more; no DaemonSets; some limitations</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Self-Managed Nodes</strong></td>
+<td style="text-align: left;">You run and patch the EC2 instances yourself</td>
+<td style="text-align: left;">special needs (custom AMIs, GPUs, exotic config)</td>
+<td style="text-align: left;">most operational work</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Managed Node Group</strong> — you declare a group ("3–10 <code>m5.large</code> instances"), and EKS handles provisioning the EC2 machines, joining them to the cluster, and doing rolling updates when you upgrade the node AMI. This is where most teams start.</p>
+<p><strong>Fargate</strong> — you don't see nodes at all. You define a <strong>Fargate profile</strong> (a rule like "pods in namespace <code>prod</code> with label <code>x</code> run on Fargate"), and AWS launches a right-sized micro-VM per pod, runs it, and tears it down. No capacity planning, no node patching — but you pay per pod's requested CPU/memory, and you lose node-level features (no privileged pods, no DaemonSets, no persistent local storage).</p>
+<blockquote>
+<p><strong>Rule of thumb:</strong> start with <strong>managed node groups</strong> for steady workloads; use <strong>Fargate</strong> for bursty or strongly-isolated pods; only go <strong>self-managed</strong> when you truly need custom control.</p>
+</blockquote>
+<hr />
+<h2 id="4-connecting-to-the-cluster-kubectl-eksctl-kubeconfig">4. Connecting to the Cluster (kubectl, eksctl, kubeconfig)</h2>
+<p>You drive EKS from your laptop/CI with the standard Kubernetes CLI, <code>kubectl</code>, pointed at the cluster's API endpoint. Three tools:</p>
+<ul>
+<li><strong><code>aws</code> CLI</strong> — your AWS credentials and the command that wires up <code>kubectl</code>.</li>
+<li><strong><code>kubectl</code></strong> — talk to the Kubernetes API (deploy, inspect, debug).</li>
+<li><strong><code>eksctl</code></strong> — the official CLI to <em>create and manage clusters</em> (§13). (Alternatives for provisioning: Terraform, CloudFormation, the console.)</li>
+</ul>
+<p><strong>Point <code>kubectl</code> at your cluster</strong> — this one command writes the connection info into your local kubeconfig:</p>
+<div class="codeblock" data-lang="bash"><pre><code class="language-bash">aws eks update-kubeconfig --region ap-south-1 --name my-cluster
+# now kubectl talks to EKS:
+kubectl get nodes
+kubectl get pods -A
+kubectl config current-context
+</code></pre></div>
+<p>Under the hood, <code>kubectl</code> calls the AWS CLI to fetch a short-lived token, and authenticates to the EKS API server <strong>as your IAM identity</strong> (§6). No static kubeconfig passwords — auth is IAM-based.</p>
+<hr />
+<h2 id="5-networking-deep-dive-vpc-vpc-cni-load-balancers-ingress">5. Networking Deep Dive (VPC, VPC CNI, load balancers, Ingress)</h2>
+<p>Networking is the biggest way EKS differs from vanilla Kubernetes, because it's deeply integrated with AWS's VPC.</p>
+<h3 id="pods-get-real-vpc-ips-the-vpc-cni">Pods get real VPC IPs (the VPC CNI)</h3>
+<p>The <strong>Amazon VPC CNI</strong> plugin gives <strong>every pod a real IP address from your VPC subnets</strong> (not a separate overlay network). Pods are first-class citizens of your VPC — they can talk to RDS, other AWS services, and each other using normal VPC routing and security groups.</p>
+<p>The catch to know: because pods use VPC IPs drawn from <strong>ENIs (Elastic Network Interfaces)</strong> attached to each node, the <strong>number of pods per node is limited by the instance type's ENI/IP capacity</strong> (e.g., an <code>m5.large</code> supports a few dozen pods). Plan node size with pod density in mind, or enable prefix delegation to raise the limit.</p>
+<h3 id="subnets-placement">Subnets &amp; placement</h3>
+<p>A typical layout: nodes run in <strong>private subnets</strong> (no direct internet inbound), with <strong>public subnets</strong> hosting the load balancers that expose your apps. Outbound internet from private nodes goes through a <strong>NAT gateway</strong>. Control-plane↔node traffic flows over AWS-managed ENIs.</p>
+<h3 id="getting-traffic-in-services-and-the-aws-load-balancer-controller">Getting traffic in: Services and the AWS Load Balancer Controller</h3>
+<p>Two ways to expose apps, both backed by AWS load balancers provisioned automatically:</p>
+<ul>
+<li><strong><code>Service type: LoadBalancer</code></strong> → provisions a <strong>Network Load Balancer (NLB)</strong> — Layer 4 (TCP), high throughput, one per Service.</li>
+<li><strong><code>Ingress</code></strong> → provisions an <strong>Application Load Balancer (ALB)</strong> — Layer 7 (HTTP/HTTPS), with host/path routing, TLS termination, and the ability to fan multiple apps behind <strong>one</strong> ALB (cheaper than an NLB per service).</li>
+</ul>
+<p>Both are driven by the <strong>AWS Load Balancer Controller</strong>, an add-on you install that watches your Service/Ingress objects and creates the matching AWS load balancer. For internal microservice-to-microservice calls you usually don't need any of this — a plain <code>ClusterIP</code> Service (internal only) is enough.</p>
+<blockquote>
+<p><strong>Mental model:</strong> <code>ClusterIP</code> = internal-only address; <code>LoadBalancer</code> (NLB) = expose one TCP service to the internet; <code>Ingress</code> (ALB) = expose HTTP apps with routing/TLS, many behind one load balancer.</p>
+</blockquote>
+<hr />
+<h2 id="6-iam-authentication-cluster-access-irsa-pod-identity">6. IAM &amp; Authentication (cluster access, IRSA, Pod Identity)</h2>
+<p>EKS ties Kubernetes permissions to <strong>AWS IAM</strong> — this trips people up, so understand the two separate questions.</p>
+<h3 id="question-1-who-can-talk-to-the-cluster-cluster-authentication">Question 1 — "Who can talk to the cluster?" (cluster authentication)</h3>
+<p>When you run <code>kubectl</code>, EKS authenticates you as your <strong>IAM identity</strong>, then maps that identity to Kubernetes <strong>RBAC</strong> permissions. Two mechanisms:
+- <strong>EKS access entries</strong> (the modern way) — you map an IAM role/user to a Kubernetes access policy directly in the EKS API.
+- <strong><code>aws-auth</code> ConfigMap</strong> (the legacy way) — a ConfigMap in <code>kube-system</code> that lists which IAM ARNs map to which Kubernetes groups. (Still widespread; edit carefully — a bad edit can lock everyone out.)</p>
+<p>So: IAM says <em>who you are</em>; Kubernetes RBAC says <em>what you can do</em> once you're in.</p>
+<h3 id="question-2-what-aws-permissions-does-my-pod-have-irsa-pod-identity">Question 2 — "What AWS permissions does my pod have?" (IRSA / Pod Identity)</h3>
+<p>Your app pod often needs to call AWS (read S3, publish to SQS, read a Secrets Manager secret). You do <strong>not</strong> want to give the whole node broad permissions. Instead:
+- <strong>IRSA (IAM Roles for Service Accounts)</strong> — associate a Kubernetes <strong>ServiceAccount</strong> with an <strong>IAM role</strong> via an OIDC provider. Pods using that ServiceAccount automatically get <strong>scoped, temporary</strong> AWS credentials for exactly that role. Least privilege, per-workload.
+- <strong>EKS Pod Identity</strong> (newer, simpler) — achieves the same without the OIDC setup, via an agent add-on and an association API.</p>
+<p>The ServiceAccount side of IRSA looks like this (validated):</p>
+<div class="codeblock" data-lang="yaml"><pre><code class="language-yaml">apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: payments-sa
+  namespace: prod
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/payments-s3-read
+</code></pre></div>
+<p>Any pod that sets <code>serviceAccountName: payments-sa</code> now assumes the <code>payments-s3-read</code> IAM role — nothing else on the node gets those permissions.</p>
+<blockquote>
+<p><strong>The clean split to say:</strong> <em>access entries / aws-auth control who can administer the cluster; IRSA / Pod Identity control what AWS resources each pod can touch. Both are IAM, but they answer different questions.</em></p>
+</blockquote>
+<hr />
+<h2 id="7-ecr-where-your-images-live">7. ECR: Where Your Images Live</h2>
+<p><strong>Amazon ECR (Elastic Container Registry)</strong> is AWS's private Docker image registry — the warehouse your pipeline pushes images to and your nodes pull from.</p>
+<div class="codeblock" data-lang="bash"><pre><code class="language-bash"># 1. authenticate Docker to ECR (short-lived token via IAM)
+aws ecr get-login-password --region ap-south-1 \
+  | docker login --username AWS --password-stdin 111122223333.dkr.ecr.ap-south-1.amazonaws.com
+
+# 2. build, tag, push
+docker build -t payments-api:1.4.2 .
+docker tag payments-api:1.4.2 111122223333.dkr.ecr.ap-south-1.amazonaws.com/payments-api:1.4.2
+docker push 111122223333.dkr.ecr.ap-south-1.amazonaws.com/payments-api:1.4.2
+</code></pre></div>
+<p>Nodes pull images from ECR automatically, authorized by their <strong>node IAM role</strong> (which needs the ECR read policy) — so you don't manage registry passwords on the cluster. Enable <strong>scan-on-push</strong> to catch image vulnerabilities, and set <strong>lifecycle policies</strong> to expire old tags so the registry doesn't grow forever.</p>
+<hr />
+<h2 id="8-deploying-your-app-the-real-yaml">8. Deploying Your App (the real YAML)</h2>
+<p>Deploying to EKS <em>is</em> deploying to Kubernetes — you apply the standard objects. Here's a realistic set (all validated). Typical workflow: <code>kubectl apply -f &lt;file&gt;</code> or, more commonly at scale, a <strong>Helm chart</strong> or a GitOps tool.</p>
+<h3 id="deployment-your-app-how-many-copies">Deployment — your app + how many copies</h3>
+<div class="codeblock" data-lang="yaml"><pre><code class="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-api
+  namespace: prod
+  labels: { app: payments-api }
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: payments-api }
+  template:
+    metadata:
+      labels: { app: payments-api }
+    spec:
+      serviceAccountName: payments-sa          # IRSA (from §6)
+      containers:
+        - name: payments-api
+          image: 111122223333.dkr.ecr.ap-south-1.amazonaws.com/payments-api:1.4.2
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: { cpu: &quot;250m&quot;, memory: &quot;512Mi&quot; }   # scheduler uses requests to place pods
+            limits:   { cpu: &quot;500m&quot;, memory: &quot;1Gi&quot; }      # hard ceiling (OOM-kill if exceeded)
+          readinessProbe:                                  # &quot;is it ready for traffic?&quot;
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:                                   # &quot;is it alive? restart if not&quot;
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+</code></pre></div>
+<p>Two things that matter enormously on EKS: <strong><code>resources.requests</code></strong> (the scheduler places pods and the node/cluster autoscaler size capacity based on these — omit them and scheduling/scaling misbehave) and <strong>probes</strong> (readiness gates traffic during rollouts so a rolling update stays zero-downtime; liveness restarts a hung pod).</p>
+<h3 id="service-a-stable-internal-address">Service — a stable internal address</h3>
+<div class="codeblock" data-lang="yaml"><pre><code class="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: payments-api
+  namespace: prod
+spec:
+  type: ClusterIP            # internal only; use for service-to-service calls
+  selector: { app: payments-api }
+  ports:
+    - port: 80
+      targetPort: 8080
+</code></pre></div>
+<h3 id="ingress-expose-it-to-the-internet-via-an-alb">Ingress — expose it to the internet via an ALB</h3>
+<div class="codeblock" data-lang="yaml"><pre><code class="language-yaml">apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: payments-ingress
+  namespace: prod
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    kubernetes.io/ingress.class: alb
+spec:
+  rules:
+    - host: api.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: payments-api
+                port: { number: 80 }
+</code></pre></div>
+<p>Apply and watch the rollout:</p>
+<div class="codeblock" data-lang="bash"><pre><code class="language-bash">kubectl apply -f deployment.yaml -f service.yaml -f ingress.yaml
+kubectl -n prod rollout status deploy/payments-api      # watch the rolling update
+kubectl -n prod get pods,svc,ingress
+kubectl -n prod rollout undo deploy/payments-api        # roll back if the new version is bad
+</code></pre></div>
+<hr />
+<h2 id="9-storage-ebs-efs-csi-drivers">9. Storage (EBS &amp; EFS CSI drivers)</h2>
+<p>Pods are ephemeral — their local disk vanishes when they restart. For data that must survive, EKS uses <strong>CSI drivers</strong> that back Kubernetes volumes with AWS storage:
+- <strong>EBS CSI driver</strong> — block storage, <strong>ReadWriteOnce</strong> (one node at a time). For databases, single-writer stateful apps.
+- <strong>EFS CSI driver</strong> — a shared file system, <strong>ReadWriteMany</strong> (many pods across nodes). For shared files.</p>
+<p>You define a <strong>StorageClass</strong> (how to provision) and a <strong>PersistentVolumeClaim</strong> (a request for storage); Kubernetes dynamically creates the EBS volume (validated):</p>
+<div class="codeblock" data-lang="yaml"><pre><code class="language-yaml">apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: ebs-gp3
+provisioner: ebs.csi.aws.com
+parameters: { type: gp3 }
+volumeBindingMode: WaitForFirstConsumer     # create the volume in the AZ where the pod lands
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-pvc
+  namespace: prod
+spec:
+  accessModes: [ ReadWriteOnce ]
+  storageClassName: ebs-gp3
+  resources:
+    requests: { storage: 20Gi }
+</code></pre></div>
+<blockquote>
+<p><strong>Gotcha:</strong> an EBS volume lives in <strong>one Availability Zone</strong>, so a pod using it can only run in that AZ — <code>WaitForFirstConsumer</code> avoids provisioning the volume in the wrong AZ. For most backend services, prefer keeping state in managed AWS services (RDS, DynamoDB, S3) and keeping pods <strong>stateless</strong>.</p>
+</blockquote>
+<hr />
+<h2 id="10-autoscaling-hpa-for-pods-karpentercluster-autoscaler-for-nodes">10. Autoscaling (HPA for pods, Karpenter/Cluster Autoscaler for nodes)</h2>
+<p>Two independent levels of autoscaling — you usually want both:</p>
+<h3 id="pod-level-horizontal-pod-autoscaler-hpa">Pod-level: Horizontal Pod Autoscaler (HPA)</h3>
+<p>Scales the <strong>number of replicas</strong> based on CPU/memory (or custom metrics). Requires the <strong>metrics-server</strong> add-on. Validated:</p>
+<div class="codeblock" data-lang="yaml"><pre><code class="language-yaml">apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: payments-hpa
+  namespace: prod
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: payments-api
+  minReplicas: 3
+  maxReplicas: 20
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }   # add pods above 70% CPU
+</code></pre></div>
+<h3 id="node-level-karpenter-or-cluster-autoscaler">Node-level: Karpenter or Cluster Autoscaler</h3>
+<p>When HPA wants more pods but there's no room, something must add <strong>nodes</strong>:
+- <strong>Cluster Autoscaler</strong> — the classic; grows/shrinks your managed node groups when pods can't be scheduled.
+- <strong>Karpenter</strong> (AWS's newer, recommended) — provisions right-sized nodes directly and fast, picks optimal instance types/Spot automatically, and consolidates underused nodes. More efficient and flexible than Cluster Autoscaler.</p>
+<blockquote>
+<p><strong>How they combine:</strong> HPA adds pods → if pods can't fit, Karpenter/Cluster Autoscaler adds nodes → when load drops, both scale back down. Pod autoscaling and node autoscaling are separate mechanisms that work together.</p>
+</blockquote>
+<hr />
+<h2 id="11-observability-cloudwatch-logs-metrics">11. Observability (CloudWatch, logs, metrics)</h2>
+<p>You need to see what the cluster and apps are doing:
+- <strong>Control-plane logs</strong> — enable EKS control-plane logging (API server, audit, authenticator) → shipped to <strong>CloudWatch Logs</strong>.
+- <strong>Container logs &amp; metrics</strong> — <strong>CloudWatch Container Insights</strong> (via the CloudWatch agent + <strong>Fluent Bit</strong>) collects pod logs and node/pod metrics into CloudWatch dashboards.
+- <strong>Metrics stack</strong> — many teams run <strong>Prometheus + Grafana</strong> (or <strong>Amazon Managed Prometheus/Grafana</strong>) for richer metrics and alerting.
+- <strong>Everyday debugging</strong> — <code>kubectl logs</code>, <code>kubectl describe pod</code> (shows scheduling/probe/pull events), <code>kubectl top pods/nodes</code> (live resource usage), <code>kubectl get events</code>.</p>
+<div class="codeblock" data-lang="bash"><pre><code class="language-bash">kubectl -n prod logs -f deploy/payments-api          # tail app logs
+kubectl -n prod describe pod &lt;pod&gt;                    # why is it Pending/CrashLooping?
+kubectl top pods -n prod                              # live CPU/memory
+</code></pre></div>
+<hr />
+<h2 id="12-security-best-practices">12. Security Best Practices</h2>
+<ul>
+<li><strong>Least-privilege IAM</strong> — use <strong>IRSA/Pod Identity</strong> so each workload gets only the AWS permissions it needs; never attach broad policies to node roles.</li>
+<li><strong>Private nodes</strong> — run worker nodes in <strong>private subnets</strong>; expose only through load balancers.</li>
+<li><strong>Secrets</strong> — don't bake secrets into images or plain ConfigMaps. Pull from <strong>AWS Secrets Manager / SSM Parameter Store</strong> (via IRSA or the Secrets Store CSI driver); enable <strong>envelope encryption of Kubernetes Secrets with KMS</strong>.</li>
+<li><strong>Network policies</strong> — restrict pod-to-pod traffic (default-deny, then allow what's needed).</li>
+<li><strong>Image hygiene</strong> — ECR <strong>scan-on-push</strong>, pin image digests/tags (not <code>:latest</code>), minimal base images.</li>
+<li><strong>RBAC</strong> — grant humans and CI the minimum Kubernetes permissions; audit <code>aws-auth</code>/access entries.</li>
+<li><strong>Keep versions current</strong> — patch node AMIs and upgrade the cluster's Kubernetes version regularly (EKS supports each version for a limited window).</li>
+</ul>
+<hr />
+<h2 id="13-creating-a-cluster-with-eksctl-walkthrough">13. Creating a Cluster with eksctl (walkthrough)</h2>
+<p><code>eksctl</code> is the fastest way to get a working cluster — it provisions the VPC, control plane, node group, and IAM wiring from one command or a config file.</p>
+<p><strong>One-liner (quick start):</strong></p>
+<div class="codeblock" data-lang="bash"><pre><code class="language-bash">eksctl create cluster \
+  --name my-cluster --region ap-south-1 \
+  --nodegroup-name ng-1 --node-type m5.large \
+  --nodes 3 --nodes-min 2 --nodes-max 6 \
+  --managed
+</code></pre></div>
+<p><strong>Config-file (reproducible — the real-world way):</strong></p>
+<div class="codeblock" data-lang="bash"><pre><code class="language-bash">eksctl create cluster -f cluster.yaml
+</code></pre></div>
+<p>where <code>cluster.yaml</code> declares the cluster name, region, Kubernetes version, VPC, one or more managed node groups (or Fargate profiles), add-ons, and IAM/OIDC settings. In production most teams use <strong>Terraform</strong> (the <code>terraform-aws-eks</code> module) or CloudFormation instead, so the cluster is version-controlled infrastructure-as-code.</p>
+<p><strong>After creation:</strong></p>
+<div class="codeblock" data-lang="bash"><pre><code class="language-bash">aws eks update-kubeconfig --name my-cluster --region ap-south-1   # wire up kubectl
+kubectl get nodes                                                 # confirm nodes are Ready
+# then install add-ons you need: AWS Load Balancer Controller, EBS CSI, metrics-server, Karpenter…
+</code></pre></div>
+<hr />
+<h2 id="14-how-jenkins-plugs-into-eks-the-cicd-flow">14. How Jenkins Plugs Into EKS (the CI/CD flow)</h2>
+<p>Moving to EKS <strong>doesn't replace Jenkins</strong> — Jenkins keeps doing <strong>CI</strong> (build + test) and now hands off <strong>CD</strong> to EKS. The pipeline:</p>
+<div class="codeblock" data-lang="text"><pre><code>Jenkins pipeline (on git push):
+  1. checkout code
+  2. build + run tests
+  3. docker build → tag with the build number/commit SHA
+  4. aws ecr get-login-password | docker login ...   &amp;&amp;   docker push  →  ECR
+  5. deploy to EKS, one of:
+       • kubectl set image deploy/payments-api payments-api=...:&lt;tag&gt;   (simple)
+       • helm upgrade --install payments ./chart --set image.tag=&lt;tag&gt;  (templated)
+       • update a Git manifest repo and let Argo CD/Flux sync it        (GitOps)
+  6. kubectl rollout status deploy/payments-api   → wait for the rolling update to succeed
+→ EKS performs the rolling update (new pods, health-checked, traffic shifted, old pods removed).
+</code></pre></div>
+<p>Two important practices:
+- <strong>Give Jenkins scoped AWS credentials</strong> (an IAM role) with permission to push to ECR and update the cluster — via an EKS access entry / <code>aws-auth</code> mapping, least privilege.
+- <strong>Tag images immutably</strong> (commit SHA or build number, never reuse <code>:latest</code>) so every deploy is traceable and rollback is exact.</p>
+<p><strong>The GitOps alternative (worth knowing since you're rethinking CD):</strong> instead of Jenkins running <code>kubectl</code>/<code>helm</code> directly, Jenkins only builds/pushes the image and updates a <strong>Git repo of manifests</strong>; a tool like <strong>Argo CD</strong> or <strong>Flux</strong> running <em>in</em> the cluster watches that repo and <strong>pulls</strong> changes into EKS. This makes Git the single source of truth, gives you automatic drift detection and easy rollbacks (revert the commit), and is a very common pattern on EKS. Jenkins for CI + Argo CD for CD is a popular split.</p>
+<hr />
+<h2 id="15-cost-model">15. Cost Model</h2>
+<p>What you actually pay for on EKS:
+- <strong>Control plane</strong> — a flat <strong>~$0.10/hour per cluster (~$73/month)</strong>, regardless of size.
+- <strong>Worker nodes</strong> — the <strong>EC2 instances</strong> you run (the biggest cost for steady workloads); use <strong>Spot instances</strong> + <strong>Karpenter</strong> for big savings on tolerant workloads.
+- <strong>Fargate</strong> — per-pod vCPU/memory-seconds (can be cheaper for spiky/small, pricier for steady heavy).
+- <strong>Networking</strong> — <strong>NAT gateways</strong>, <strong>load balancers</strong> (each ALB/NLB has an hourly + traffic charge — consolidate apps behind one ALB via Ingress), data transfer.
+- <strong>Add-ons/storage</strong> — EBS/EFS volumes, CloudWatch logs/metrics ingestion.</p>
+<blockquote>
+<p><strong>Cost levers:</strong> right-size <code>requests</code>, use Karpenter + Spot for nodes, consolidate load balancers with Ingress, set ECR/log retention, and scale down non-prod clusters off-hours.</p>
+</blockquote>
+<hr />
+<h2 id="16-common-gotchas">16. Common Gotchas</h2>
+<ul>
+<li><strong>Pods stuck <code>Pending</code></strong> — usually no node has room for the pod's <code>requests</code>, or the cluster can't add nodes. <code>kubectl describe pod</code> shows the reason; check autoscaler and instance capacity.</li>
+<li><strong>Ran out of pod IPs</strong> — the VPC CNI draws pod IPs from subnet ranges; small subnets or IP-limited instance types cap pod density. Size subnets and instances accordingly (or enable prefix delegation).</li>
+<li><strong><code>aws-auth</code> lockout</strong> — a bad edit to that ConfigMap can remove everyone's access. Prefer <strong>access entries</strong>; always keep a break-glass admin.</li>
+<li><strong><code>ImagePullBackOff</code></strong> — the node's IAM role lacks ECR pull permission, wrong image tag, or wrong region in the image URI.</li>
+<li><strong>Rollout looks done but traffic 502s</strong> — missing/incorrect <strong>readiness probe</strong>, so traffic hit pods before they were ready.</li>
+<li><strong>EBS volume won't attach</strong> — the pod moved to a different <strong>AZ</strong> than the volume; keep single-AZ stateful pods pinned, or use EFS for multi-AZ.</li>
+<li><strong><code>:latest</code> tag</strong> — makes deploys non-deterministic and rollbacks impossible; always use immutable tags.</li>
+<li><strong>Forgetting node autoscaling</strong> — HPA adds pods but nothing adds nodes, so scaling silently stalls. Install Karpenter/Cluster Autoscaler.</li>
+</ul>
+<hr />
+<h2 id="17-command-concept-cheat-sheet">17. Command &amp; Concept Cheat Sheet</h2>
+<p><strong>Connect &amp; inspect</strong></p>
+<div class="codeblock" data-lang="bash"><pre><code class="language-bash">aws eks update-kubeconfig --name my-cluster --region ap-south-1
+kubectl get nodes                         # worker machines
+kubectl get pods -A                       # all pods, all namespaces
+kubectl -n prod get deploy,svc,ingress,hpa
+kubectl -n prod describe pod &lt;pod&gt;        # events: scheduling, probes, image pulls
+kubectl -n prod logs -f deploy/payments-api
+kubectl top pods -n prod                  # live CPU/mem (needs metrics-server)
+</code></pre></div>
+<p><strong>Deploy &amp; roll</strong></p>
+<div class="codeblock" data-lang="bash"><pre><code class="language-bash">kubectl apply -f k8s/                      # apply manifests
+kubectl -n prod set image deploy/payments-api payments-api=&lt;ecr-uri&gt;:&lt;tag&gt;
+kubectl -n prod rollout status deploy/payments-api
+kubectl -n prod rollout undo deploy/payments-api      # rollback
+</code></pre></div>
+<p><strong>The pieces:</strong> control plane (AWS-managed brain) · data plane (your nodes/Fargate) · VPC CNI (pods get VPC IPs) · Service/ClusterIP (internal) · NLB (L4) / ALB via Ingress (L7) · IRSA (pod → IAM role) · access entries/aws-auth (who can use the cluster) · ECR (images) · EBS/EFS CSI (storage) · HPA (pods) + Karpenter (nodes) · eksctl/Terraform (create cluster).</p>
+<hr />
+<h2 id="18-glossary">18. Glossary</h2>
+<ul>
+<li><strong>EKS</strong> — Amazon's managed Kubernetes; AWS runs the control plane.</li>
+<li><strong>Control plane</strong> — the cluster brain (API server, etcd, scheduler); AWS-managed on EKS.</li>
+<li><strong>Data plane</strong> — your worker nodes/Fargate where pods actually run.</li>
+<li><strong>Managed node group</strong> — EC2 worker nodes provisioned &amp; updated by EKS.</li>
+<li><strong>Fargate</strong> — serverless pods; AWS runs a micro-VM per pod, no nodes to manage.</li>
+<li><strong>VPC CNI</strong> — the plugin giving each pod a real VPC IP address.</li>
+<li><strong>ENI</strong> — Elastic Network Interface; source of pod IPs (limits pods per node).</li>
+<li><strong>Service (ClusterIP)</strong> — stable internal address load-balancing across pods.</li>
+<li><strong>NLB / ALB</strong> — AWS Network (L4) / Application (L7) Load Balancers fronting your apps.</li>
+<li><strong>Ingress</strong> — Kubernetes object that provisions an ALB for HTTP routing/TLS.</li>
+<li><strong>AWS Load Balancer Controller</strong> — add-on that turns Service/Ingress into AWS load balancers.</li>
+<li><strong>aws-auth / access entries</strong> — map IAM identities to Kubernetes RBAC (who can use the cluster).</li>
+<li><strong>IRSA</strong> — IAM Roles for Service Accounts; gives a pod scoped AWS permissions.</li>
+<li><strong>Pod Identity</strong> — newer, simpler alternative to IRSA.</li>
+<li><strong>ECR</strong> — AWS's private container image registry.</li>
+<li><strong>CSI driver (EBS/EFS)</strong> — connects Kubernetes volumes to AWS storage.</li>
+<li><strong>PersistentVolumeClaim (PVC)</strong> — a request for durable storage.</li>
+<li><strong>HPA</strong> — Horizontal Pod Autoscaler; scales replica count on metrics.</li>
+<li><strong>Cluster Autoscaler / Karpenter</strong> — scale the number of nodes.</li>
+<li><strong>eksctl</strong> — official CLI to create/manage EKS clusters.</li>
+<li><strong>kubeconfig</strong> — local file telling kubectl how to reach the cluster.</li>
+<li><strong>Add-on</strong> — managed cluster component (VPC CNI, CoreDNS, kube-proxy, EBS CSI…).</li>
+<li><strong>GitOps (Argo CD/Flux)</strong> — CD pattern where the cluster pulls desired state from Git.</li>
+</ul>
+<hr />
+<p><em>Reference document. All Kubernetes YAML manifests validated with a YAML parser. This is the practical map of EKS; each area (networking, IAM/IRSA, Karpenter, GitOps) has deeper documentation to explore next.</em></p>
+  </main>
+</div>
+
+<footer>All Kubernetes YAML manifests in this guide were validated with a YAML parser. · A practical map of Amazon EKS.</footer>
+
+</body>
+</html>
